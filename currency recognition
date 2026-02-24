@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""
+VisionEye — Fast Indian Currency Recognition (Instant + Local Save + Rotation Fix)
+✅ Supports all denominations: ₹10–₹2000
+✅ Automatically saves each captured note (upright & color-corrected)
+✅ Fast speech output for real-time use
+"""
+
+import os, time, re
+from datetime import datetime
+from picamera2 import Picamera2
+from PIL import Image, ImageOps
+import google.generativeai as genai
+from tts import speak  # uses your unified gTTS + mpg123 system
+
+# ---------- CONFIG ----------
+SAVE_DIR = os.path.expanduser("~/visioneye/captured_notes")
+os.makedirs(SAVE_DIR, exist_ok=True)
+
+GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY", "").strip()
+if not GOOGLE_API_KEY:
+    raise RuntimeError("❌ GOOGLE_API_KEY not found. Run: export GOOGLE_API_KEY='YOUR_KEY'")
+
+genai.configure(api_key=GOOGLE_API_KEY)
+
+# ---------- MODEL ----------
+def get_best_gemini_model():
+    preferred = [
+        "models/gemini-2.5-flash",
+        "models/gemini-2.5-pro",
+        "models/gemini-flash-latest",
+        "models/gemini-pro-latest"
+    ]
+    try:
+        available = [m.name for m in genai.list_models() if "generateContent" in m.supported_generation_methods]
+        for p in preferred:
+            if p in available:
+                return p
+        if available:
+            return available[0]
+    except Exception as e:
+        print("⚠️ Could not list models:", e)
+    return "models/gemini-2.5-flash"
+
+# ---------- CAMERA CAPTURE ----------
+def capture_image():
+    """Capture, rotate, and save high-quality image locally."""
+    cam = Picamera2()
+    config = cam.create_still_configuration(main={"size": (2592, 1944), "format": "RGB888"})
+    cam.configure(config)
+    cam.set_controls({
+        "AeEnable": True,
+        "AwbEnable": True,
+        "AwbMode": 0,
+        "Brightness": 0.0,
+        "Contrast": 1.3,
+        "Saturation": 1.4,
+        "Sharpness": 1.1
+    })
+    cam.start()
+    speak("Capturing image. Align note flat.")
+    time.sleep(2.5)
+
+    # --- Save paths ---
+    timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    temp_path = "/tmp/currency.jpg"
+    local_path = os.path.join(SAVE_DIR, f"note_{timestamp}.jpg")
+
+    cam.capture_file(temp_path)
+    cam.stop()
+
+    # --- Fix rotation/orientation ---
+    image = Image.open(temp_path)
+
+    # 🔧 Try one rotation — adjust if your image is still sideways
+    # Options: Image.ROTATE_90, Image.ROTATE_180, Image.ROTATE_270
+    image = image.transpose(Image.ROTATE_270)
+
+    # Optional mirror flip if your camera feed is reversed
+    # image = ImageOps.mirror(image)
+
+    image.save(local_path)
+    speak("Image captured.")
+    print(f"📸 Saved image: {local_path}")
+    return local_path
+
+# ---------- SHORT SPEECH ----------
+def short_speak(text: str):
+    """Speak only denomination or simple message (accurate matching)."""
+    text = text.lower()
+
+    if any(word in text for word in ["fold", "unclear", "unable"]):
+        speak("Note unclear. Please recapture.")
+        return
+
+    denoms = [
+        ("2000", "2000 rupee note"),
+        ("500",  "500 rupee note"),
+        ("200",  "200 rupee note"),
+        ("100",  "100 rupee note"),
+        ("50",   "50 rupee note"),
+        ("20",   "20 rupee note"),
+        ("10",   "10 rupee note"),
+    ]
+
+    for num, phrase in denoms:
+        if re.search(rf"\b{num}\b", text):
+            speak(phrase)
+            return
+
+    speak("Unable to identify the note.")
+
+# ---------- RECOGNITION ----------
+def recognize_currency():
+    image_path = capture_image()
+    image = Image.open(image_path)
+    model_name = get_best_gemini_model()
+    model = genai.GenerativeModel(model_name)
+
+    prompt = (
+        "Identify the denomination of the Indian currency note shown. "
+        "Reply only with one of these exact phrases: "
+        "'10 rupee note', '20 rupee note', '50 rupee note', '100 rupee note', "
+        "'200 rupee note', '500 rupee note', or '2000 rupee note'. "
+        "If unclear or folded, reply 'Note unclear'."
+    )
+
+    speak("Analyzing, please wait.")
+    try:
+        response = model.generate_content([prompt, image])
+        desc = (response.text or "").strip()
+        print(f"💵 Currency result: {desc}")
+        short_speak(desc)
+        return desc
+    except Exception as e:
+        print("❌ Error:", e)
+        speak("Recognition failed.")
+        return None
+
+# ---------- MAIN ----------
+if __name__ == "__main__":
+    speak("Ready.")
+    recognize_currency()
+    speak("Done.")
