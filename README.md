@@ -7,7 +7,9 @@ VisionEye is an AI-based assistive system designed to help visually impaired ind
 
 ## 🖼️ System Architecture
 
-![VisionEye System Architecture](visioneye_system_architecture.png)
+<p align="center">
+  <img src="visioneye_system_architecture.png" width="600">
+</p>
 
 ---
 
