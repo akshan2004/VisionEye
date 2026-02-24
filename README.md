@@ -5,6 +5,12 @@ VisionEye is an AI-based assistive system designed to help visually impaired ind
 
 ---
 
+## 🖼️ System Architecture
+
+![VisionEye System Architecture](visioneye_system_architecture.png)
+
+---
+
 ## 🚀 Features
 
 - 🧭 Real-Time GPS Navigation with Google Maps API  
